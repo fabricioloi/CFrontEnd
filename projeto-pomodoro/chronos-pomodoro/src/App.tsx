@@ -1,35 +1,49 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import { BrowserRouter, Route, Routes } from 'react-router';
+import { AuthContextProvider } from './contexts/AuthContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { Login } from './pages/Login';
 
-function App() {
-  const [count, setCount] = useState(0)
-
+function HomeSimulada() {
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+    <div style={{ padding: '20px', textAlign: 'center' }}>
+      <h1>Chronos Pomodoro - Dashboard</h1>
+      <p>Parabéns, conseguiu fazer o login com sucesso!</p>
+      <button onClick={() => {
+        sessionStorage.clear();
+        window.location.href = '/';
+      }}>
+        Sair / Logout
+      </button>
+    </div>
+  );
 }
 
-export default App
+export default function App() {
+  return (
+    <AuthContextProvider>
+      {/* Esta div garante que o container ocupe a tela toda e centralize o card de Login */}
+      <div style={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        minHeight: '100vh', 
+        width: '100vw',
+        backgroundColor: '#1a1a1a' // Mantém o fundo escuro padrão do seu template
+      }}>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Login />} />
+            <Route 
+              path="/home" 
+              element = {
+                <ProtectedRoute>
+                  <HomeSimulada />
+                </ProtectedRoute>
+              } 
+            />
+          </Routes>
+        </BrowserRouter>
+      </div>
+    </AuthContextProvider>
+  );
+}
