@@ -1,28 +1,33 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../../contexts/AuthContext';
 import styles from './Login.module.css';
 
 export function Login() {
   const navigate = useNavigate();
   const { login } = useAuthContext();
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError('');
 
-    if (!username.trim() || !password) {
+    if (!email.trim() || !password) {
       setError('Preencha todos os campos');
       return;
     }
 
-    if (login(username, password)) {
+    setLoading(true);
+    try {
+      await login(email, password);
       navigate('/home');
-    } else {
-      setError('Usuário ou senha inválidos');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao fazer login');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -37,14 +42,14 @@ export function Login() {
 
         <form onSubmit={handleSubmit} className={styles.form}>
           <div className={styles.field}>
-            <label htmlFor='username'>Usuário</label>
+            <label htmlFor='email'>E-mail</label>
             <input
-              id='username'
-              type='text'
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder='demo'
-              autoComplete='username'
+              id='email'
+              type='email'
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder='seu@email.com'
+              autoComplete='email'
             />
           </div>
 
@@ -62,14 +67,20 @@ export function Login() {
 
           {error && <p className={styles.error}>{error}</p>}
 
-          <button type='submit' className={styles.submitBtn}>
-            Entrar
+          <button type='submit' className={styles.submitBtn} disabled={loading}>
+            {loading ? 'Entrando...' : 'Entrar'}
           </button>
-
-          <p className={styles.hint}>
-            Use <strong>demo</strong> / <strong>demo123</strong>
-          </p>
         </form>
+
+        <div className={styles.links}>
+          <Link to='/forgot-password' className={styles.link}>
+            Esqueci minha senha
+          </Link>
+          <span className={styles.separator}>•</span>
+          <Link to='/register' className={styles.link}>
+            Criar conta
+          </Link>
+        </div>
       </div>
     </div>
   );

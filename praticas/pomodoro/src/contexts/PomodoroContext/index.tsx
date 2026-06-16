@@ -7,13 +7,24 @@ import {
   useRef,
   useState,
 } from 'react';
+import { api } from '../../services/api';
 import type { Settings, Task, TaskType, TimerState } from '../../types';
+
+type ApiTask = {
+  id: number;
+  name: string;
+  duration: number;
+  type: string;
+  startDate: string;
+  completeDate?: string | null;
+  interruptDate?: string | null;
+};
 
 type PomodoroContextValue = {
   settings: Settings;
-  updateSettings: (s: Partial<Settings>) => void;
+  updateSettings: (s: Partial<Settings>) => Promise<void>;
   history: Task[];
-  clearHistory: () => void;
+  clearHistory: () => Promise<void>;
   timerState: TimerState;
   currentMode: TaskType;
   timeLeft: number;
@@ -28,33 +39,33 @@ type PomodoroContextValue = {
 
 const PomodoroContext = createContext<PomodoroContextValue | null>(null);
 
-const HISTORY_KEY = 'chronos-history';
-const SETTINGS_KEY = 'chronos-settings';
-
 const DEFAULT_SETTINGS: Settings = {
   workTime: 25,
   shortBreakTime: 5,
   longBreakTime: 15,
 };
 
-function loadSettings(): Settings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as Settings;
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
+// Converte o tipo do banco (underscore) para o tipo do frontend (hifenizado)
+function toFrontendType(raw: string): TaskType {
+  const map: Record<string, TaskType> = {
+    work: 'work',
+    short_break: 'short-break',
+    long_break: 'long-break',
+  };
+  return map[raw] ?? 'work';
 }
 
-function loadHistory(): Task[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    if (!raw) return [];
-    return JSON.parse(raw) as Task[];
-  } catch {
-    return [];
-  }
+function apiTaskToTask(t: ApiTask): Task {
+  return {
+    id: String(t.id),
+    name: t.name,
+    duration: t.duration,
+    type: toFrontendType(t.type),
+    status: t.completeDate ? 'completed' : 'interrupted',
+    startDate: t.startDate,
+    completeDate: t.completeDate ?? undefined,
+    interruptDate: t.interruptDate ?? undefined,
+  };
 }
 
 function getModeTime(mode: TaskType, settings: Settings): number {
@@ -63,32 +74,34 @@ function getModeTime(mode: TaskType, settings: Settings): number {
   return settings.longBreakTime * 60;
 }
 
-export function PomodoroContextProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [history, setHistory] = useState<Task[]>(loadHistory);
+export function PomodoroContextProvider({ children }: { children: React.ReactNode }) {
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [history, setHistory] = useState<Task[]>([]);
   const [timerState, setTimerState] = useState<TimerState>('idle');
   const [currentMode, setCurrentModeState] = useState<TaskType>('work');
-  const [timeLeft, setTimeLeft] = useState<number>(
-    () => getModeTime('work', loadSettings()),
-  );
+  const [timeLeft, setTimeLeft] = useState<number>(DEFAULT_SETTINGS.workTime * 60);
   const [taskName, setTaskName] = useState('');
 
   const startDateRef = useRef<string>('');
   const durationRef = useRef<number>(0);
+  const createdTaskIdRef = useRef<number | null>(null);
+  // Ref para evitar closure stale no taskName dentro do useEffect do timer
+  const taskNameRef = useRef(taskName);
+  taskNameRef.current = taskName;
 
-  // Persiste histórico no localStorage
+  // Carrega settings e histórico da API ao montar
   useEffect(() => {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-  }, [history]);
+    api.get<Settings>('/settings')
+      .then(s => {
+        setSettings(s);
+        setTimeLeft(s.workTime * 60);
+      })
+      .catch(() => {});
 
-  // Persiste settings no localStorage
-  useEffect(() => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  }, [settings]);
+    api.get<ApiTask[]>('/tasks')
+      .then(tasks => setHistory(tasks.map(apiTaskToTask)))
+      .catch(() => {});
+  }, []);
 
   // Decrementa o timer a cada segundo quando está rodando
   useEffect(() => {
@@ -99,34 +112,29 @@ export function PomodoroContextProvider({
     return () => clearInterval(id);
   }, [timerState]);
 
-  // Detecta quando o timer chega a zero e completa a tarefa automaticamente
+  // Detecta quando o timer chega a zero e completa a tarefa
   const prevTimeLeftRef = useRef(timeLeft);
   useEffect(() => {
-    if (
-      prevTimeLeftRef.current > 0 &&
-      timeLeft === 0 &&
-      timerState === 'running'
-    ) {
-      const elapsed = getModeTime(currentMode, settings) - 0;
-      const task: Task = {
-        id: crypto.randomUUID(),
-        name: taskName || 'Sem título',
-        duration: elapsed,
-        type: currentMode,
-        status: 'completed',
-        startDate: startDateRef.current,
-        completeDate: new Date().toISOString(),
-      };
-      setHistory(prev => [task, ...prev]);
+    if (prevTimeLeftRef.current > 0 && timeLeft === 0 && timerState === 'running') {
       setTimerState('idle');
       setTaskName('');
+
+      if (createdTaskIdRef.current) {
+        const taskId = createdTaskIdRef.current;
+        createdTaskIdRef.current = null;
+        api.patch(`/tasks/${taskId}/complete`)
+          .then(() => api.get<ApiTask[]>('/tasks'))
+          .then(tasks => setHistory(tasks.map(apiTaskToTask)))
+          .catch(() => {});
+      }
     }
     prevTimeLeftRef.current = timeLeft;
-  }, [timeLeft, timerState, currentMode, settings, taskName]);
+  }, [timeLeft, timerState]);
 
-  const updateSettings = useCallback((partial: Partial<Settings>) => {
+  const updateSettings = useCallback(async (partial: Partial<Settings>) => {
     setSettings(prev => {
       const next = { ...prev, ...partial };
+      api.put('/settings', next).catch(() => {});
       return next;
     });
   }, []);
@@ -141,10 +149,21 @@ export function PomodoroContextProvider({
   );
 
   const startTimer = useCallback(() => {
-    startDateRef.current = new Date().toISOString();
+    const now = new Date().toISOString();
+    startDateRef.current = now;
     durationRef.current = timeLeft;
     setTimerState('running');
-  }, [timeLeft]);
+
+    // Cria a tarefa na API ao iniciar
+    api.post<ApiTask>('/tasks', {
+      name: taskNameRef.current || 'Sem título',
+      duration: getModeTime(currentMode, settings),
+      type: currentMode,
+      startDate: now,
+    })
+      .then(t => { createdTaskIdRef.current = t.id; })
+      .catch(() => {});
+  }, [timeLeft, currentMode, settings]);
 
   const pauseTimer = useCallback(() => {
     setTimerState('paused');
@@ -155,23 +174,22 @@ export function PomodoroContextProvider({
   }, []);
 
   const interruptTimer = useCallback(() => {
-    const elapsed = durationRef.current - timeLeft;
-    const task: Task = {
-      id: crypto.randomUUID(),
-      name: taskName || 'Sem título',
-      duration: elapsed,
-      type: currentMode,
-      status: 'interrupted',
-      startDate: startDateRef.current,
-      interruptDate: new Date().toISOString(),
-    };
-    setHistory(prev => [task, ...prev]);
     setTimerState('idle');
     setTimeLeft(getModeTime(currentMode, settings));
     setTaskName('');
-  }, [taskName, currentMode, settings, timeLeft]);
 
-  const clearHistory = useCallback(() => {
+    if (createdTaskIdRef.current) {
+      const taskId = createdTaskIdRef.current;
+      createdTaskIdRef.current = null;
+      api.patch(`/tasks/${taskId}/interrupt`)
+        .then(() => api.get<ApiTask[]>('/tasks'))
+        .then(tasks => setHistory(tasks.map(apiTaskToTask)))
+        .catch(() => {});
+    }
+  }, [currentMode, settings]);
+
+  const clearHistory = useCallback(async () => {
+    await api.delete('/tasks').catch(() => {});
     setHistory([]);
   }, []);
 
@@ -219,8 +237,6 @@ export function PomodoroContextProvider({
 export function usePomodoroContext() {
   const ctx = useContext(PomodoroContext);
   if (!ctx)
-    throw new Error(
-      'usePomodoroContext must be used within PomodoroContextProvider',
-    );
+    throw new Error('usePomodoroContext must be used within PomodoroContextProvider');
   return ctx;
 }

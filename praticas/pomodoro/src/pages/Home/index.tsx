@@ -20,7 +20,7 @@ const MODE_LABELS: Record<TaskType, string> = {
 };
 
 export function Home() {
-  const { logout } = useAuthContext();
+  const { logout, user } = useAuthContext();
   const {
     settings,
     updateSettings,
@@ -67,7 +67,7 @@ export function Home() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <span className={styles.brand}>⏱ Chronos</span>
+        <span className={styles.brand}>⏱ Chronos{user ? ` — Olá, ${user.name}` : ''}</span>
         <nav className={styles.nav}>
           <Link to='/history' className={styles.navLink}>
             Histórico ({history.length})
