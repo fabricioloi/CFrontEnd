@@ -1,0 +1,6 @@
+/* Estilos globais da aplicação */
+.app-container {
+  min-height: 100vh;
+  background-color: #1a1a2e;
+  color: #e0e0e0;
+}
