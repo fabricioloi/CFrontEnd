@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  Int       @id @default(autoincrement())
+  name                String    @db.VarChar(100)
+  email               String    @unique @db.VarChar(255)
+  passwordHash        String    @db.VarChar(255)
+  resetToken          String?   @db.VarChar(255)
+  resetTokenExpiresAt DateTime?
+  createdAt           DateTime  @default(now())
+
+  tasks    Task[]
+  settings Settings[]
+
+  @@map("users")
+}
+
+model Settings {
+  id             Int      @id @default(autoincrement())
+  workTime       Int      @default(25)
+  shortBreakTime Int      @default(5)
+  longBreakTime  Int      @default(15)
+  updatedAt      DateTime @updatedAt
+  userId         Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("settings")
+}
+
+model Task {
+  id            Int       @id @default(autoincrement())
+  name          String    @db.VarChar(255)
+  duration      Int
+  type          TaskType
+  startDate     DateTime
+  completeDate  DateTime?
+  interruptDate DateTime?
+  createdAt     DateTime  @default(now())
+  userId        Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("tasks")
+}
+
+enum TaskType {
+  work
+  short_break
+  long_break
+}
